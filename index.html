@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="音声入力">
+  <title>音声入力 Whisper</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;500&family=JetBrains+Mono:wght@300&display=swap');
+
+```
+:root {
+  --bg: #0e0e0f;
+  --surface: #1a1a1c;
+  --border: #2a2a2e;
+  --accent: #e8c170;
+  --accent-dim: rgba(232, 193, 112, 0.12);
+  --text: #e8e6e1;
+  --text-muted: #666;
+  --red: #e06060;
+  --green: #60a060;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Noto Sans JP', sans-serif;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 20px 40px;
+  padding-top: env(safe-area-inset-top, 20px);
+}
+
+header {
+  width: 100%;
+  max-width: 480px;
+  padding: 24px 0 8px;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+header h1 {
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+  text-transform: uppercase;
+}
+
+header span {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.main {
+  width: 100%;
+  max-width: 480px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 24px;
+}
+
+/* Status bar */
+.status-bar {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 16px;
+  font-size: 12px;
+  font-weight: 300;
+  color: var(--text-muted);
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  flex-shrink: 0;
+  transition: background 0.3s;
+}
+.status-dot.loading { background: var(--accent); animation: pulse 1s infinite; }
+.status-dot.ready { background: var(--green); }
+.status-dot.recording { background: var(--red); animation: pulse 0.6s infinite; }
+.status-dot.processing { background: var(--accent); animation: pulse 0.8s infinite; }
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+/* Progress bar */
+.progress-wrap {
+  display: none;
+  height: 2px;
+  background: var(--border);
+  border-radius: 1px;
+  overflow: hidden;
+}
+.progress-wrap.visible { display: block; }
+.progress-bar {
+  height: 100%;
+  background: var(--accent);
+  width: 0%;
+  transition: width 0.3s;
+}
+
+/* Record button */
+.record-area {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 24px 0;
+}
+
+.record-btn {
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  background: var(--surface);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s;
+  position: relative;
+  -webkit-appearance: none;
+}
+
+.record-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.record-btn:not(:disabled):active {
+  transform: scale(0.94);
+}
+
+.record-btn.recording {
+  border-color: var(--red);
+  background: rgba(224, 96, 96, 0.08);
+}
+
+.record-btn.recording::before {
+  content: '';
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  border: 1px solid rgba(224, 96, 96, 0.3);
+  animation: ripple 1.2s infinite;
+}
+
+@keyframes ripple {
+  0% { transform: scale(0.9); opacity: 0.8; }
+  100% { transform: scale(1.15); opacity: 0; }
+}
+
+.mic-icon {
+  width: 30px;
+  height: 30px;
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: stroke 0.2s;
+}
+
+.record-btn.recording .mic-icon {
+  stroke: var(--red);
+}
+
+.stop-icon {
+  width: 20px;
+  height: 20px;
+  background: var(--red);
+  border-radius: 4px;
+  display: none;
+}
+
+.record-btn.recording .stop-icon { display: block; }
+.record-btn.recording .mic-icon { display: none; }
+
+.record-label {
+  font-size: 12px;
+  color: var(--text-muted);
+  letter-spacing: 0.08em;
+}
+
+/* Timer */
+.timer {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 13px;
+  color: var(--red);
+  display: none;
+  letter-spacing: 0.05em;
+}
+.timer.visible { display: block; }
+
+/* Waveform */
+.waveform {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 28px;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+.waveform.active { opacity: 1; }
+.waveform-bar {
+  width: 3px;
+  height: 4px;
+  background: var(--red);
+  border-radius: 2px;
+  opacity: 0.7;
+}
+
+/* Result area */
+.result-wrap {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+}
+
+.result-header {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.result-text {
+  padding: 16px;
+  font-size: 15px;
+  font-weight: 300;
+  line-height: 1.75;
+  flex: 1;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-all;
+  min-height: 80px;
+  outline: none;
+}
+
+.result-text[contenteditable]:empty::before {
+  content: attr(data-placeholder);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.result-actions {
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.btn-small {
+  padding: 6px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-family: 'Noto Sans JP', sans-serif;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.btn-small:active { opacity: 0.7; transform: scale(0.97); }
+
+.btn-small.primary {
+  background: var(--accent-dim);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* History */
+.history-section { margin-top: 4px; }
+.history-label {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.history-item {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  font-weight: 300;
+  color: var(--text);
+  line-height: 1.6;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.history-item:active { opacity: 0.7; }
+.history-time {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.copy-toast {
+  position: fixed;
+  bottom: 40px;
+  left: 50%;
+  transform: translateX(-50%) translateY(20px);
+  background: var(--accent);
+  color: #1a1200;
+  padding: 8px 20px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0;
+  transition: all 0.2s;
+  pointer-events: none;
+  z-index: 100;
+}
+.copy-toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.model-info {
+  font-size: 11px;
+  color: var(--text-muted);
+  text-align: center;
+  padding: 8px 0 0;
+  opacity: 0.6;
+}
+```
+
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>音声入力</h1>
+  <span>Whisper</span>
+</header>
+
+<div class="main">
+
+  <div class="status-bar">
+    <div class="status-dot" id="statusDot"></div>
+    <span id="statusText">初期化中...</span>
+  </div>
+
+  <div class="progress-wrap" id="progressWrap">
+    <div class="progress-bar" id="progressBar"></div>
+  </div>
+
+  <div class="record-area">
+    <div class="waveform" id="waveform">
+      <div class="waveform-bar" id="wb1"></div>
+      <div class="waveform-bar" id="wb2"></div>
+      <div class="waveform-bar" id="wb3"></div>
+      <div class="waveform-bar" id="wb4"></div>
+      <div class="waveform-bar" id="wb5"></div>
+      <div class="waveform-bar" id="wb6"></div>
+      <div class="waveform-bar" id="wb7"></div>
+    </div>
+
+```
+<button class="record-btn" id="recordBtn" disabled>
+  <svg class="mic-icon" viewBox="0 0 24 24">
+    <rect x="9" y="2" width="6" height="11" rx="3"/>
+    <path d="M5 10a7 7 0 0 0 14 0"/>
+    <line x1="12" y1="19" x2="12" y2="22"/>
+    <line x1="9" y1="22" x2="15" y2="22"/>
+  </svg>
+  <div class="stop-icon"></div>
+</button>
+
+<div class="timer" id="timer">0:00</div>
+<div class="record-label" id="recordLabel">読み込み中</div>
+```
+
+  </div>
+
+  <div class="result-wrap">
+    <div class="result-header">
+      <span>テキスト</span>
+    </div>
+    <div class="result-text"
+         id="resultText"
+         contenteditable="true"
+         data-placeholder="ここに文字起こし結果が表示されます"></div>
+    <div class="result-actions">
+      <button class="btn-small" id="clearBtn">消去</button>
+      <button class="btn-small primary" id="copyBtn">コピー</button>
+    </div>
+  </div>
+
+  <div class="history-section">
+    <div class="history-label">履歴</div>
+    <div class="history-list" id="historyList"></div>
+  </div>
+
+  <div class="model-info" id="modelInfo">Whisper Tiny · 日本語 · オンデバイス処理</div>
+
+</div>
+
+<div class="copy-toast" id="copyToast">コピーしました</div>
+
+<script type="module">
+  // ─── Transformers.js ────────────────────────────────────────────────────
+  import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js';
+
+  env.allowLocalModels = false;
+  env.useBrowserCache = true;
+
+  // ─── DOM refs ───────────────────────────────────────────────────────────
+  const statusDot   = document.getElementById('statusDot');
+  const statusText  = document.getElementById('statusText');
+  const progressWrap= document.getElementById('progressWrap');
+  const progressBar = document.getElementById('progressBar');
+  const recordBtn   = document.getElementById('recordBtn');
+  const recordLabel = document.getElementById('recordLabel');
+  const resultText  = document.getElementById('resultText');
+  const copyBtn     = document.getElementById('copyBtn');
+  const clearBtn    = document.getElementById('clearBtn');
+  const timerEl     = document.getElementById('timer');
+  const waveformEl  = document.getElementById('waveform');
+  const historyList = document.getElementById('historyList');
+  const copyToast   = document.getElementById('copyToast');
+  const bars        = [wb1,wb2,wb3,wb4,wb5,wb6,wb7];
+
+  // ─── State ──────────────────────────────────────────────────────────────
+  let transcriber = null;
+  let mediaRecorder = null;
+  let audioChunks = [];
+  let isRecording = false;
+  let timerInterval = null;
+  let timerSeconds = 0;
+  let waveInterval = null;
+  let history = JSON.parse(localStorage.getItem('wh_history') || '[]');
+
+  // ─── Status helper ──────────────────────────────────────────────────────
+  function setStatus(state, text) {
+    statusDot.className = 'status-dot ' + state;
+    statusText.textContent = text;
+  }
+
+  // ─── Load model ─────────────────────────────────────────────────────────
+  async function loadModel() {
+    setStatus('loading', 'モデルをダウンロード中（初回のみ約77MB）...');
+    progressWrap.classList.add('visible');
+
+    try {
+      transcriber = await pipeline(
+        'automatic-speech-recognition',
+        'Xenova/whisper-tiny',
+        {
+          progress_callback: (p) => {
+            if (p.status === 'downloading' && p.total) {
+              const pct = Math.round((p.loaded / p.total) * 100);
+              progressBar.style.width = pct + '%';
+              statusText.textContent = `ダウンロード中... ${pct}%`;
+            }
+          }
+        }
+      );
+      progressWrap.classList.remove('visible');
+      progressBar.style.width = '0';
+      setStatus('ready', '準備完了 — タップして録音開始');
+      recordBtn.disabled = false;
+      recordLabel.textContent = '録音';
+    } catch (e) {
+      setStatus('', 'エラー: ' + e.message);
+      console.error(e);
+    }
+  }
+
+  // ─── Timer ──────────────────────────────────────────────────────────────
+  function startTimer() {
+    timerSeconds = 0;
+    timerEl.classList.add('visible');
+    timerInterval = setInterval(() => {
+      timerSeconds++;
+      const m = Math.floor(timerSeconds / 60);
+      const s = timerSeconds % 60;
+      timerEl.textContent = `${m}:${s.toString().padStart(2,'0')}`;
+    }, 1000);
+  }
+  function stopTimer() {
+    clearInterval(timerInterval);
+    timerEl.classList.remove('visible');
+    timerEl.textContent = '0:00';
+  }
+
+  // ─── Waveform animation ─────────────────────────────────────────────────
+  function startWave() {
+    waveformEl.classList.add('active');
+    waveInterval = setInterval(() => {
+      bars.forEach(b => {
+        const h = 4 + Math.random() * 22;
+        b.style.height = h + 'px';
+        b.style.opacity = 0.4 + Math.random() * 0.6;
+      });
+    }, 80);
+  }
+  function stopWave() {
+    clearInterval(waveInterval);
+    waveformEl.classList.remove('active');
+    bars.forEach(b => { b.style.height = '4px'; b.style.opacity = 0.7; });
+  }
+
+  // ─── Record ─────────────────────────────────────────────────────────────
+  recordBtn.addEventListener('click', async () => {
+    if (!transcriber) return;
+
+    if (!isRecording) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: { channelCount: 1, sampleRate: 16000 }
+        });
+
+        audioChunks = [];
+        // iOS uses audio/mp4; other browsers use audio/webm
+        const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+          ? 'audio/webm;codecs=opus'
+          : MediaRecorder.isTypeSupported('audio/mp4')
+            ? 'audio/mp4'
+            : 'audio/ogg';
+
+        mediaRecorder = new MediaRecorder(stream, { mimeType });
+        mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
+        mediaRecorder.onstop = () => { stream.getTracks().forEach(t => t.stop()); transcribeAudio(); };
+        mediaRecorder.start(250);
+
+        isRecording = true;
+        recordBtn.classList.add('recording');
+        recordLabel.textContent = '停止';
+        setStatus('recording', '録音中...');
+        startTimer();
+        startWave();
+      } catch (e) {
+        setStatus('ready', 'マイクへのアクセスを許可してください');
+      }
+    } else {
+      mediaRecorder.stop();
+      isRecording = false;
+      recordBtn.classList.remove('recording');
+      recordLabel.textContent = '処理中...';
+      recordBtn.disabled = true;
+      stopTimer();
+      stopWave();
+      setStatus('processing', '文字起こし中...');
+    }
+  });
+
+  // ─── Transcribe ─────────────────────────────────────────────────────────
+  async function transcribeAudio() {
+    try {
+      const blob = new Blob(audioChunks, { type: audioChunks[0].type });
+      const arrayBuffer = await blob.arrayBuffer();
+
+      // Decode audio using Web Audio API
+      const audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+      const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+      const float32 = audioBuffer.getChannelData(0);
+
+      const output = await transcriber(
+        { array: float32, sampling_rate: 16000 },
+        { language: 'japanese', task: 'transcribe' }
+      );
+
+      const text = output.text.trim();
+      if (text) {
+        resultText.textContent = (resultText.textContent ? resultText.textContent + '\n' : '') + text;
+        addHistory(text);
+      }
+
+      setStatus('ready', '完了 — もう一度録音できます');
+    } catch (e) {
+      console.error(e);
+      setStatus('ready', 'エラーが発生しました。再試行してください。');
+    } finally {
+      recordBtn.disabled = false;
+      recordLabel.textContent = '録音';
+    }
+  }
+
+  // ─── Copy ───────────────────────────────────────────────────────────────
+  copyBtn.addEventListener('click', async () => {
+    const text = resultText.textContent;
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('コピーしました');
+    } catch {
+      // iOS fallback
+      const sel = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(resultText);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      document.execCommand('copy');
+      showToast('コピーしました');
+    }
+  });
+
+  clearBtn.addEventListener('click', () => {
+    resultText.textContent = '';
+  });
+
+  function showToast(msg) {
+    copyToast.textContent = msg;
+    copyToast.classList.add('show');
+    setTimeout(() => copyToast.classList.remove('show'), 1800);
+  }
+
+  // ─── History ────────────────────────────────────────────────────────────
+  function addHistory(text) {
+    const now = new Date();
+    const time = now.getHours().toString().padStart(2,'0') + ':' + now.getMinutes().toString().padStart(2,'0');
+    history.unshift({ text, time });
+    if (history.length > 10) history.pop();
+    localStorage.setItem('wh_history', JSON.stringify(history));
+    renderHistory();
+  }
+
+  function renderHistory() {
+    historyList.innerHTML = '';
+    history.forEach(item => {
+      const el = document.createElement('div');
+      el.className = 'history-item';
+      el.innerHTML = `<span>${item.text}</span><span class="history-time">${item.time}</span>`;
+      el.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(item.text); showToast('コピーしました'); }
+        catch { /* fallback */ }
+      });
+      historyList.appendChild(el);
+    });
+  }
+
+  renderHistory();
+  loadModel();
+</script>
+
+</body>
+</html>
