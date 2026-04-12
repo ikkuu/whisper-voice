@@ -496,7 +496,7 @@ header span {
         'Xenova/whisper-tiny',
         {
           progress_callback: (p) => {
-            if (p.status === 'downloading' && p.total) {
+            if (p.status === 'progress' && p.total) {
               const pct = Math.round((p.loaded / p.total) * 100);
               progressBar.style.width = pct + '%';
               statusText.textContent = `ダウンロード中... ${pct}%`;
@@ -511,6 +511,7 @@ header span {
       recordLabel.textContent = '録音';
     } catch (e) {
       setStatus('', 'エラー: ' + e.message);
+      statusText.style.color = '#e06060';
       console.error(e);
     }
   }
@@ -596,16 +597,18 @@ header span {
   // ─── Transcribe ─────────────────────────────────────────────────────────
   async function transcribeAudio() {
     try {
-      const blob = new Blob(audioChunks, { type: audioChunks[0].type });
-      const arrayBuffer = await blob.arrayBuffer();
+      const mimeType = audioChunks[0]?.type || 'audio/mp4';
+      const blob = new Blob(audioChunks, { type: mimeType });
 
-      // Decode audio using Web Audio API
-      const audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+      // Decode with native sample rate (iOS-safe)
+      const arrayBuffer = await blob.arrayBuffer();
+      const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
       const float32 = audioBuffer.getChannelData(0);
+      await audioCtx.close();
 
       const output = await transcriber(
-        { array: float32, sampling_rate: 16000 },
+        { array: float32, sampling_rate: audioBuffer.sampleRate },
         { language: 'japanese', task: 'transcribe' }
       );
 
@@ -618,7 +621,8 @@ header span {
       setStatus('ready', '完了 — もう一度録音できます');
     } catch (e) {
       console.error(e);
-      setStatus('ready', 'エラーが発生しました。再試行してください。');
+      setStatus('ready', 'エラー: ' + (e.message || '不明なエラー'));
+      statusText.style.color = '#e06060';
     } finally {
       recordBtn.disabled = false;
       recordLabel.textContent = '録音';
