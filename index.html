@@ -448,7 +448,7 @@ header span {
 
 <script type="module">
   // ─── Transformers.js ────────────────────────────────────────────────────
-  import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js';
+  import { pipeline, env, read_audio } from 'https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js';
 
   env.allowLocalModels = false;
   env.useBrowserCache = true;
@@ -607,10 +607,11 @@ header span {
       const float32 = audioBuffer.getChannelData(0);
       await audioCtx.close();
 
-      const output = await transcriber(
-        { array: float32, sampling_rate: audioBuffer.sampleRate },
-        { language: 'japanese', task: 'transcribe' }
-      );
+      const output = await transcriber(float32, {
+        sampling_rate: audioBuffer.sampleRate,
+        language: 'japanese',
+        task: 'transcribe'
+      });
 
       const text = output.text.trim();
       if (text) {
