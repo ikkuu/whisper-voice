@@ -371,6 +371,43 @@ header span {
   padding: 8px 0 0;
   opacity: 0.6;
 }
+
+/* Session reconnect banner */
+.session-banner {
+  background: var(--accent-dim);
+  border: 1px solid rgba(232, 193, 112, 0.4);
+  border-radius: 10px;
+  padding: 14px 16px;
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+}
+.session-banner.visible { display: flex; }
+.session-banner-title {
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.session-banner-body {
+  font-size: 13px;
+  font-weight: 300;
+  color: var(--text);
+  line-height: 1.6;
+}
+.session-banner-meta {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.session-banner-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.session-id-chip {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: var(--text-muted);
+  padding-left: 4px;
+  letter-spacing: 0.05em;
+}
 ```
 
   </style>
@@ -380,6 +417,7 @@ header span {
 <header>
   <h1>音声入力</h1>
   <span>Whisper</span>
+  <span class="session-id-chip" id="sessionIdChip"></span>
 </header>
 
 <div class="main">
@@ -391,6 +429,17 @@ header span {
 
   <div class="progress-wrap" id="progressWrap">
     <div class="progress-bar" id="progressBar"></div>
+  </div>
+
+  <!-- セッション再接続バナー -->
+  <div class="session-banner" id="sessionBanner">
+    <div class="session-banner-title">前回のセッションを検出</div>
+    <div class="session-banner-body" id="sessionBannerBody"></div>
+    <div class="session-banner-meta" id="sessionBannerMeta"></div>
+    <div class="session-banner-actions">
+      <button class="btn-small primary" id="reconnectBtn">再接続</button>
+      <button class="btn-small" id="newSessionBtn">新しいセッション</button>
+    </div>
   </div>
 
   <div class="record-area">
@@ -459,6 +508,15 @@ header span {
     <div class="history-list" id="fixList"></div>
   </div>
 
+  <!-- セッション履歴 -->
+  <div class="history-section" id="sessionHistSection" style="display:none">
+    <div class="history-label" style="display:flex;justify-content:space-between">
+      <span>このセッションの履歴</span>
+      <span id="sessionHistCount" style="color:var(--accent)"></span>
+    </div>
+    <div class="history-list" id="sessionHistList"></div>
+  </div>
+
   <!-- APIキー設定 -->
 
   <div class="history-section">
@@ -524,6 +582,156 @@ header span {
   let fixes = JSON.parse(localStorage.getItem('wh_fixes') || '[]');
   let apiKey = localStorage.getItem('wh_apikey') || '';
   if (apiKey) apiKeyInput.value = apiKey;
+
+  // ─── Session management ────────────────────────────────────────────────
+  const SESSION_KEY = 'wh_session';
+  const SESSION_MAX_AGE = 48 * 60 * 60 * 1000; // 48時間
+
+  let currentSession = null;
+
+  function genSessionId() {
+    return Math.random().toString(36).substr(2, 6).toUpperCase();
+  }
+
+  function formatRelativeTime(ts) {
+    const diff = Date.now() - ts;
+    const hours = Math.floor(diff / 3600000);
+    const mins = Math.floor((diff % 3600000) / 60000);
+    if (hours >= 24) return `${Math.floor(hours / 24)}日前`;
+    if (hours > 0) return `${hours}時間${mins}分前`;
+    if (mins > 0) return `${mins}分前`;
+    return 'たった今';
+  }
+
+  function loadPreviousSession() {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      if (!raw) return null;
+      const s = JSON.parse(raw);
+      if (Date.now() - s.createdAt > SESSION_MAX_AGE) {
+        localStorage.removeItem(SESSION_KEY);
+        return null;
+      }
+      return s;
+    } catch { return null; }
+  }
+
+  function saveSession(session) {
+    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  }
+
+  function createNewSession() {
+    currentSession = {
+      id: genSessionId(),
+      createdAt: Date.now(),
+      lastActive: Date.now(),
+      reconnected: 0,
+      history: []
+    };
+    saveSession(currentSession);
+    updateSessionUI();
+  }
+
+  function reconnectSession(session) {
+    session.lastActive = Date.now();
+    session.reconnected = (session.reconnected || 0) + 1;
+    currentSession = session;
+    saveSession(currentSession);
+    updateSessionUI();
+    renderSessionHistory();
+    showToast(`セッション ${session.id} に再接続しました`);
+  }
+
+  function updateSessionUI() {
+    if (!currentSession) return;
+    const chip = document.getElementById('sessionIdChip');
+    if (chip) chip.textContent = currentSession.id;
+  }
+
+  function addToSessionHistory(raw, corrected) {
+    if (!currentSession) return;
+    currentSession.history.unshift({
+      raw,
+      corrected,
+      time: new Date().toLocaleTimeString('ja', { hour: '2-digit', minute: '2-digit' })
+    });
+    if (currentSession.history.length > 30) currentSession.history.pop();
+    currentSession.lastActive = Date.now();
+    saveSession(currentSession);
+    renderSessionHistory();
+  }
+
+  function renderSessionHistory() {
+    const section = document.getElementById('sessionHistSection');
+    const list = document.getElementById('sessionHistList');
+    const countEl = document.getElementById('sessionHistCount');
+    if (!currentSession || !currentSession.history.length) {
+      if (section) section.style.display = 'none';
+      return;
+    }
+    if (section) section.style.display = 'block';
+    if (countEl) countEl.textContent = `${currentSession.history.length}件`;
+    if (!list) return;
+    list.innerHTML = '';
+    currentSession.history.slice(0, 5).forEach(item => {
+      const el = document.createElement('div');
+      el.className = 'history-item';
+      el.innerHTML = `
+        <span style="flex:1;font-size:13px">${item.corrected.slice(0, 40)}${item.corrected.length > 40 ? '…' : ''}</span>
+        <span class="history-time">${item.time}</span>
+      `;
+      el.addEventListener('click', () => {
+        resultText.textContent = item.corrected;
+        rawText.textContent = item.raw;
+      });
+      list.appendChild(el);
+    });
+  }
+
+  function initSession() {
+    const prev = loadPreviousSession();
+    if (prev) {
+      const banner = document.getElementById('sessionBanner');
+      const body = document.getElementById('sessionBannerBody');
+      const meta = document.getElementById('sessionBannerMeta');
+      const histCount = prev.history.length;
+      if (body) {
+        body.textContent = `セッション ${prev.id} の記録が見つかりました。` +
+          (histCount > 0 ? `（${histCount}件の音声記録）` : '');
+      }
+      if (meta) {
+        const reconnCount = prev.reconnected > 0 ? ` · 再接続${prev.reconnected}回` : '';
+        meta.textContent = `最終接続: ${formatRelativeTime(prev.lastActive)}${reconnCount}`;
+      }
+      if (banner) banner.classList.add('visible');
+
+      document.getElementById('reconnectBtn')?.addEventListener('click', () => {
+        if (banner) banner.classList.remove('visible');
+        reconnectSession(prev);
+      });
+      document.getElementById('newSessionBtn')?.addEventListener('click', () => {
+        if (banner) banner.classList.remove('visible');
+        createNewSession();
+      });
+    } else {
+      createNewSession();
+    }
+  }
+
+  // BroadcastChannelによる同ブラウザタブ間のリモートコントロール
+  let bc = null;
+  try {
+    bc = new BroadcastChannel('wh_remote');
+    bc.onmessage = (e) => {
+      if (e.data.type === 'trigger_record' && !isRecording && transcriber) {
+        recordBtn.click();
+      } else if (e.data.type === 'stop_record' && isRecording) {
+        recordBtn.click();
+      } else if (e.data.type === 'session_query') {
+        bc.postMessage({ type: 'session_info', sessionId: currentSession?.id });
+      }
+    };
+  } catch {}
 
   // ─── Settings ───────────────────────────────────────────────────────────
   settingsToggle.addEventListener('click', () => {
@@ -678,6 +886,7 @@ header span {
           setStatus('ready', 'APIキー未設定 — Whisper結果をそのまま表示');
         }
 
+        addToSessionHistory(whisperText, resultText.textContent);
         try { await navigator.clipboard.writeText(resultText.textContent); } catch {}
         showToast('コピーしました');
         setStatus('ready', '完了');
@@ -798,6 +1007,7 @@ ${whisperText}`;
     setTimeout(() => copyToast.classList.remove('show'), 2000);
   }
 
+  initSession();
   renderFixes();
   loadModel();
 </script>
